@@ -1,7 +1,12 @@
 """按章节预算选窗 → cutlist.json + chapters.json
 
-原则：不是均匀缩水，是每段素材内部只留语密度最高的连续窗口，
-窗口起点对齐句子开头（不切在半句话中间）；章节内总时长贴合预算。
+核心约束：**切口必须落在句子边界**。
+- 以字幕条（一句话）为最小单位，绝不切开一条字幕
+- 窗口尾部多留 TAIL 秒，让最后一个字的气口走完
+- 只有间隔超过 GAP 的两句之间才允许剪断
+
+依据：剪在字中间会吃掉尾音和吸气（auto-editor 的 margin 问题），
+留 0.15–0.35 秒既不拖沓也不突兀。
 
 用法：python plan.py [project.json]
 """
@@ -9,80 +14,80 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vlogcore as V
 
-GAP = 0.8      # 语音间隔小于此值视为同一段说话
-PAD = 0.25     # 窗口前后各留一点气口
+GAP = 0.55     # 两句间隔小于此值视为同一口气，不剪
+TAIL = 0.35    # 句尾留白：让最后一个字说完
+PRE = 0.15     # 句首前置：不要把起音切没
+MERGE = 1.10   # 两个窗口间隔小于此值就并成一个：自然停顿要留着，不然像机关枪
 
 
-def runs_for(source_file, inv):
-    """把语音字幕并成连续说话段。"""
-    iv = inv['density'].get(source_file, [])
+def phrases(file, inv):
+    """把一句话一句话的单元并成"一口气"，返回 [(start, end)]。"""
+    iv = inv['density'].get(file, [])
     if not iv:
         return []
-    runs = []
+    out = []
     for s, e, _ in iv:
-        if runs and s - runs[-1][1] <= GAP:
-            runs[-1][1] = max(runs[-1][1], e)
+        if out and s - out[-1][1] <= GAP:
+            out[-1][1] = max(out[-1][1], e)
         else:
-            runs.append([s, e])
-    return runs
+            out.append([s, e])
+    return out
+
+
+def take(units, budget):
+    """按时间顺序取整句，凑到预算。返回保留的 unit 下标。"""
+    keep, used = [], 0.0
+    for i, (s, e) in enumerate(units):
+        ln = e - s
+        if ln > budget * 0.65 and keep:
+            continue
+        if used + ln > budget * 1.06:
+            continue
+        keep.append(i); used += ln
+        if used >= budget * 0.92:
+            break
+    if used < budget * 0.80:
+        for i, (s, e) in enumerate(units):
+            if i in keep:
+                continue
+            ln = e - s
+            if used + ln > budget * 1.06:
+                continue
+            keep.append(i); used += ln
+            if used >= budget * 0.92:
+                break
+    return sorted(set(keep))
 
 
 def pick(chapter, inv, files_dur):
-    """按粗剪里的出现顺序，从前往后铺窗口，而不是按说话段长度挑。
-
-    vlog 的叙事顺序比"信息量最大的段落"重要：先有铺垫再有高潮，
-    打乱了观众就看不懂。
-    """
     budget = chapter['target']
     files = chapter.get('files') or [f['file'] for f in inv['sources']]
-    # 每个文件在粗剪里的出场顺序
     order = {}
     for r in inv['rows']:
         k = os.path.basename(r['path'])
         order[k] = min(order.get(k, 1e9), r['tl_in'])
+    files = sorted(files, key=lambda f: order.get(f, 1e9))
 
-    cands = []
+    speech = {f: sum(e - s for s, e in phrases(f, inv)) for f in files}
+    tot = sum(speech.values()) or 1.0
+
+    windows = []
     for f in files:
-        for s, e in runs_for(f, inv):
-            cands.append({'file': f, 'in': max(0, s - PAD), 'out': e + PAD,
-                          '_k': (order.get(f, 1e9), s)})
-    cands.sort(key=lambda c: c['_k'])
-
-    # 从前往后取，跳过极短的口水段；预算不够再回头补
-    keep, used, skipped = [], 0.0, []
-    for c in cands:
-        ln = c['out'] - c['in']
-        if used + ln > budget * 1.05:
-            skipped.append(c)
+        units = phrases(f, inv)
+        if not units:
             continue
-        if ln < 1.2 and used > budget * 0.4:
-            skipped.append(c)
-            continue
-        keep.append(c); used += ln
-        if used >= budget * 0.95:
-            break
-    if used < budget * 0.85:
-        for c in sorted(skipped, key=lambda x: (x['_k'])):
-            ln = c['out'] - c['in']
-            if used + ln > budget * 1.05:
-                continue
-            keep.append(c); used += ln
-            if used >= budget * 0.95:
-                break
+        for i in take(units, budget * (speech[f] / tot)):
+            s, e = units[i]
+            windows.append({'file': f, 'in': round(max(0.0, s - PRE), 3),
+                            'out': round(min(files_dur.get(f, 1e9), e + TAIL), 3)})
 
-    picked = sorted(keep, key=lambda c: c['_k'])
+    windows.sort(key=lambda w: (order.get(w['file'], 1e9), w['in']))
     merged = []
-    for c in picked:
-        if merged and merged[-1]['file'] == c['file'] and c['in'] - merged[-1]['out'] <= 1.2:
-            merged[-1]['out'] = c['out']
+    for w in windows:
+        if merged and merged[-1]['file'] == w['file'] and w['in'] - merged[-1]['out'] <= MERGE:
+            merged[-1]['out'] = w['out']
         else:
-            merged.append({'file': c['file'], 'in': c['in'], 'out': c['out']})
-
-    total = sum(m['out'] - m['in'] for m in merged)
-    if total < budget * 0.95 and merged:
-        k = min(budget / max(total, 0.1), 1.5)
-        for m in merged:
-            m['out'] = min(files_dur.get(m['file'], 1e9), m['in'] + (m['out'] - m['in']) * k)
+            merged.append(dict(w))
     return merged
 
 
@@ -98,11 +103,11 @@ def main():
     print(f'{"章节":<16}{"预算":>7}{"实际":>8}  窗口')
     for ch in cfg['chapters']:
         name = ch['name']
-        manual = cfg.get('manual', {}).get(name)
+        manual = (cfg.get('manual') or {}).get(name)
         if manual:
             items = []
             for t in manual:
-                if len(t) == 2:
+                if len(t) < 3:
                     raise SystemExit(f'{name}: manual 需要 [文件, 入点, 出点(, 倍速)]')
                 p = t[0]
                 if not os.path.isabs(p):
@@ -110,9 +115,8 @@ def main():
                 items.append({'path': p, 'in': float(t[1]), 'out': float(t[2]),
                               'speed': float(t[3]) if len(t) > 3 else 1.0})
         else:
-            items = [{'path': src_of.get(w['file'], w['file']), 'in': round(w['in'], 3),
-                      'out': round(w['out'], 3), 'speed': 1.0}
-                     for w in pick(ch, inv, files_dur)]
+            items = [{'path': src_of.get(w['file'], w['file']), 'in': w['in'],
+                      'out': w['out'], 'speed': 1.0} for w in pick(ch, inv, files_dur)]
 
         got = sum((i['out'] - i['in']) / i['speed'] for i in items)
         cut += items
