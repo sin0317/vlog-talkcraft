@@ -6,7 +6,7 @@
   python fx.py punch          # 按台词切一刀再推近
   python fx.py zoom           # 主轨景别交替
 """
-import copy, json, os, re, subprocess, sys, uuid
+import copy, hashlib, json, os, re, shutil, subprocess, sys, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vlogcore as V
 
@@ -35,19 +35,28 @@ def srt_lines(cfg):
     return out
 
 
+PARTICLES = '个了着啊吧呢嘛呀的得地是我你他她它们这那'
+
+
+def _key(s):
+    """标签文案归一化：只留字，去掉语气助词，用于判断「是不是同一句话」。"""
+    k = re.sub(r'[^\u4e00-\u9fa5A-Za-z0-9]', '', s or '')
+    return ''.join(ch for ch in k if ch not in PARTICLES)
+
+
 def resolve(cfg):
     """锚点文案 → 时间点，顺带按顺序轮换位置/尺寸，避免全片同一个版式。"""
     lines = srt_lines(cfg)
-    used, out = set(), []
+    used, out, seen = set(), [], set()
     pos = cfg.get('chip_positions') or [
         dict(x=96, y=470, align='left', size=1.00),
-        dict(x=96, y=300, align='left', size=1.25),
-        dict(x=96, y=560, align='left', size=0.85),
+        dict(x=96, y=300, align='left', size=1.18),
+        dict(x=96, y=560, align='left', size=1.00),
         dict(x=110, y=430, align='right', size=1.10),
         dict(x=96, y=250, align='left', size=1.15),
-        dict(x=120, y=620, align='left', size=0.90),
+        dict(x=120, y=600, align='left', size=1.05),
         dict(x=130, y=360, align='right', size=1.20),
-        dict(x=96, y=520, align='left', size=1.05),
+        dict(x=96, y=520, align='left', size=1.10),
     ]
     for spec in cfg.get('moments', []):
         anchor = spec.get('anchor', '')
@@ -58,10 +67,48 @@ def resolve(cfg):
         i, t, _ = hits[0]
         used.add(i)
         p = {k: v for k, v in spec.items() if k not in ('id', 'anchor', 'punch', 'punch_scale')}
+        # chips 容错：at 没写就按顺序排开，缺 at 会渲染成 NaN 整帧失败
+        for i, c in enumerate(p.get('chips') or []):
+            c.setdefault('at', 0.15 + i * 0.85)
+            c.setdefault('tone', 'w')
+            c.setdefault('text', '')
         dur = DIM_FRAMES / FPS if p.get('kind') == 'dim' else CHIP_FRAMES / FPS
+        start = round(max(0, t - LEAD), 2)
+        keys = [x for x in (_key(c['text']) for c in (p.get('chips') or [])) if x]
+        # 同一句话不重复打标签：重复标签只是噪音，不是密度
+        if keys and all(k in seen for k in keys):
+            print(f'  -- 重复标签跳过 {spec.get("id")} 「{"、".join(keys)}」', file=sys.stderr)
+            continue
+        # 同轨不许叠：撞上已有窗口就往后退，退不开(>1.02s)说明这句不值得单独占一条
+        # 注意 out 不是时间序（x/y 系列是追加的），必须按区间找真正撞车的那条
+        for _ in range(4):
+            hit = next(((m['t'], m['t'] + m['dur']) for m in out
+                        if start < m['t'] + m['dur'] - 0.01 and start + dur > m['t'] + 0.01), None)
+            if not hit:
+                break
+            shift = round(hit[1] + 0.15 - start, 2)
+            if shift > 1.02:
+                print(f'  -- 时间挤掉 {spec.get("id")} t={start}（与 {hit[0]:.2f}-{hit[1]:.2f} 相撞，需后移 {shift}s）',
+                      file=sys.stderr)
+                start = None
+                break
+            start = round(hit[1] + 0.15, 2)
+        if start is None:
+            continue
         if p.get('kind') != 'dim':
-            p.update(pos[len(out) % len(pos)])
-        out.append({'id': spec['id'], 't': round(max(0, t - LEAD), 2), 'dur': dur,
+            # 版式按 id 稳定分配：增删一条标签不会把全片版式重洗（按顺序取模会）
+            h = int(hashlib.md5(spec['id'].encode()).hexdigest(), 16)
+            p.update(pos[h % len(pos)])
+            # 三块以上改成两列，竖排会把卡拉到字幕区
+            n = len(p.get('chips') or [])
+            if n >= 3:
+                p['stack'] = 2
+            rows = (n + 1) // 2 if p.get('stack') == 2 else max(1, n)
+            sz = p.get('size', 1.0)
+            need = rows * (104 * sz + 16) + (52 if p.get('eyebrow') else 0)
+            p['y'] = int(min(p.get('y', 470), max(40, 700 - need)))   # 硬约束：不压底部字幕
+        seen.update(keys)
+        out.append({'id': spec['id'], 't': start, 'dur': dur,
                     'punch': spec.get('punch', False),
                     'punch_scale': spec.get('punch_scale', 1.18), 'props': p})
     json.dump(out, open(V.path(cfg, 'moments.json'), 'w', encoding='utf-8'),
@@ -81,18 +128,50 @@ def render(cfg):
         rt = os.path.join(V.SKILL_DIR, 'runtime', 'node_modules')
         if os.path.exists(rt):
             subprocess.run(['cmd', '/c', 'mklink', '/J', nm, rt], capture_output=True)
-    for m in ms:
+    jobs = 1
+    for a in sys.argv[1:]:
+        if a.startswith('--jobs='):
+            jobs = max(1, int(a.split('=', 1)[1]))
+
+    def one(m):
         dst = os.path.join(out, m['id'] + '.mov')
         if os.path.exists(dst) and '--force' not in sys.argv:
-            continue
+            return m['id'], True, ''
+        if os.path.exists(dst):
+            os.remove(dst)          # 失败时别留下半截旧文件被当成成功
         comp = 'DimMoment' if m['props'].get('kind') == 'dim' else 'Moment'
-        cmd = ['npx', 'remotion', 'render', 'src/index.ts', comp, f'../out/{m["id"]}.mov',
+        cmd = ['npx', 'remotion', 'render', 'src/index.ts', comp, dst,
                '--codec=prores', '--prores-profile=4444', '--pixel-format=yuva444p10le',
                '--image-format=png', '--props=' + json.dumps(m['props'], ensure_ascii=False)]
         r = subprocess.run(cmd, cwd=proj, capture_output=True, text=True, shell=True)
-        print(('  ok   ' if os.path.exists(dst) else '  FAIL ') + m['id'])
-        if not os.path.exists(dst):
-            print(r.stderr[-300:], file=sys.stderr)
+        ok = os.path.exists(dst) and os.path.getsize(dst) > 100_000
+        return m['id'], ok, (r.stderr or '')[-300:]
+
+    todo = [m for m in ms]
+    if jobs <= 1:
+        for m in todo:
+            mid, ok, err = one(m)
+            print(('  ok   ' if ok else '  FAIL ') + mid)
+            if not ok:
+                print(err, file=sys.stderr)
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=jobs) as ex:
+            for mid, ok, err in ex.map(one, todo):
+                print(('  ok   ' if ok else '  FAIL ') + mid, flush=True)
+                if not ok:
+                    print(err, file=sys.stderr)
+
+
+def _ov_ready(cfg, fn, ov_dir):
+    """动效素材必须真在草稿目录里，且是最新渲染的那份。渲染产物在 work/fx。"""
+    dst = os.path.join(ov_dir, fn)
+    src = os.path.join(V.work(cfg), 'fx', fn)
+    if os.path.exists(src) and (not os.path.exists(dst) or os.path.getmtime(src) > os.path.getmtime(dst)):
+        os.makedirs(ov_dir, exist_ok=True)
+        shutil.copyfile(src, dst)
+        return dst
+    return dst if os.path.exists(dst) else None
 
 
 def attach(cfg):
@@ -112,8 +191,8 @@ def attach(cfg):
     def build(items, render_index, label):
         made = []
         for fn, start, dur in items:
-            p = os.path.join(ov_dir, fn)
-            if not os.path.exists(p):
+            p = _ov_ready(cfg, fn, ov_dir)
+            if not p:
                 print('   缺素材', fn, file=sys.stderr)
                 continue
             mat = copy.deepcopy(tpl_mat)
@@ -165,6 +244,96 @@ def _iter_main(cfg):
     ddir = V.draft_dir(cfg, draft['name'])
     p = os.path.join(ddir, 'draft_content.json')
     return ddir, p, V.read_json(cfg, p)
+
+
+def sync(cfg):
+    """把草稿里的标签轨对齐到 moments.json：改时间的改时间、少的补、多的删。
+
+    反复调标签时用它，别重跑 attach —— attach 是插入新轨，跑两次就两条标签轨。
+    """
+    ddir, p, d = _iter_main(cfg)
+    ms = json.load(open(V.path(cfg, 'moments.json'), encoding='utf-8'))
+    want = {m['id']: m for m in ms}
+    mats = {m['id']: m for m in d['materials']['videos']}
+
+    # 标签轨 = 除主轨外段数最多的那条视频轨（章节卡只有几条）
+    trk = None
+    for t in d['tracks'][1:]:
+        if t.get('type') != 'video':
+            continue
+        if trk is None or len(t['segments']) > len(trk['segments']):
+            trk = t
+    if not trk:
+        print('草稿里没有叠加轨，先跑 attach', file=sys.stderr)
+        return
+
+    ov_dir = os.path.join(ddir, 'Resources', 'overlay')
+    tpl_seg = copy.deepcopy(trk['segments'][0]) if trk['segments'] else None
+    tpl_mat = copy.deepcopy(mats[trk['segments'][0]['material_id']]) if trk['segments'] else None
+    if not tpl_seg:
+        print('叠加轨是空的，先跑 attach', file=sys.stderr)
+        return
+
+    keep, drop = [], []
+    seen = set()
+    for s in trk['segments']:
+        mat = mats.get(s['material_id'])
+        stem = os.path.splitext(os.path.basename(mat['path']))[0] if mat else ''
+        if stem in want:
+            keep.append((stem, s))
+            seen.add(stem)
+        else:
+            drop.append(s)
+
+    for stem, s in keep:
+        m = want[stem]
+        # 重渲过的动效要换成新文件，别继续指旧路径
+        fp = _ov_ready(cfg, stem + '.mov', ov_dir)
+        if fp:
+            mats[s['material_id']]['path'] = fp.replace('\\', '/')
+        s['target_timerange'] = {'start': int(round(m['t'] * 1e6)), 'duration': int(round(m['dur'] * 1e6))}
+        s['source_timerange'] = {'start': 0, 'duration': int(round(m['dur'] * 1e6))}
+        s['render_index'] = 2
+        mat = mats[s['material_id']]
+        mat['duration'] = int(round(m['dur'] * 1e6))
+
+    added = 0
+    for mid, m in want.items():
+        if mid in seen:
+            continue
+        fp = _ov_ready(cfg, mid + '.mov', ov_dir)
+        if not fp:
+            print('   缺素材', mid + '.mov', file=sys.stderr)
+            continue
+        mat = copy.deepcopy(tpl_mat)
+        mat.update({'id': nid(), 'local_material_id': nid().lower(),
+                    'path': fp.replace('\\', '/'), 'material_name': mid + '.mov',
+                    'duration': int(round(m['dur'] * 1e6))})
+        d['materials']['videos'].append(mat)
+        seg = copy.deepcopy(tpl_seg)
+        seg.update({'id': nid(), 'material_id': mat['id'],
+                    'source_timerange': {'start': 0, 'duration': int(round(m['dur'] * 1e6))},
+                    'target_timerange': {'start': int(round(m['t'] * 1e6)),
+                                         'duration': int(round(m['dur'] * 1e6))},
+                    'render_index': 2})
+        sp = copy.deepcopy(d['materials']['speeds'][0])
+        sp['id'] = nid(); sp['speed'] = 1.0; sp['curve_speed'] = None
+        d['materials']['speeds'].append(sp)
+        seg['extra_material_refs'] = [sp['id']]
+        trk['segments'].append(seg)
+        added += 1
+
+    # 删多余的段，顺带清掉没人引用的素材
+    gone = {s['id'] for s in drop}
+    orphans = {s['material_id'] for s in drop}
+    trk['segments'] = [s for s in trk['segments'] if s['id'] not in gone]
+    trk['segments'].sort(key=lambda s: s['target_timerange']['start'])
+    used = {s['material_id'] for t in d['tracks'] for s in t['segments']}
+    d['materials']['videos'] = [m for m in d['materials']['videos']
+                                if m['id'] not in orphans or m['id'] in used]
+
+    V.write_json(cfg, p, d)
+    print(f'  标签轨对齐：保留 {len(keep)} 改时间，新增 {added}，删除 {len(drop)}')
 
 
 def punch(cfg):
@@ -248,5 +417,5 @@ def zoom(cfg):
 if __name__ == '__main__':
     cfg = V.load_project()
     mode = sys.argv[1] if len(sys.argv) > 1 else 'moments'
-    {'moments': resolve, 'render': render, 'attach': attach,
+    {'moments': resolve, 'render': render, 'attach': attach, 'sync': sync,
      'punch': punch, 'zoom': zoom}.get(mode, resolve)(cfg)

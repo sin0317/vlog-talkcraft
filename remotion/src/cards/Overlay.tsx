@@ -42,7 +42,7 @@ export const ChipGroup: React.FC<{
         {eyebrow ? (
           <div style={{
             fontFamily: '"Noto Sans SC", "Microsoft YaHei", sans-serif',
-            fontSize: 30 * size, fontWeight: 400, letterSpacing: 3,
+            fontSize: 34 * size, fontWeight: 400, letterSpacing: 3,
             color: "rgba(255,255,255,0.72)",
             textShadow: "0 2px 12px rgba(0,0,0,0.55)",
             opacity: eyebrowP,
@@ -63,9 +63,9 @@ export const ChipGroup: React.FC<{
               <div key={i} style={{
                 background: t.bg,
                 borderRadius: 16 * Math.min(size, 1.15),
-                padding: `${20 * size}px ${38 * size}px`,
+                padding: `${22 * size}px ${40 * size}px`,
                 fontFamily: '"Noto Sans SC", "Microsoft YaHei", sans-serif',
-                fontSize: 46 * size, fontWeight: 700, color: t.fg,
+                fontSize: 58 * size, fontWeight: 700, color: t.fg,
                 letterSpacing: 1,
                 boxShadow: t.shadow,
                 opacity: v,

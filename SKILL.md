@@ -105,14 +105,28 @@ python $S/srtmap.py
 ### 5. 包装
 编辑 `project.json` 的 `moments` 和 `chapter_cards`，然后：
 ```bash
-python $S/fx.py moments   # 锚点解析
-python $S/fx.py render    # 渲透明动效（首次约 10 分钟 / 30 处）
-python $S/fx.py attach    # 写入两条叠加轨
-python $S/fx.py punch     # 按台词切推
-python $S/fx.py zoom      # 景别交替
+python $S/fx.py moments              # 锚点解析（自带去重 / 防叠 / 稳定版式）
+python $S/fx.py render --jobs=4      # 渲透明动效，4 路并行（47 处约 6 分钟）
+python $S/fx.py attach               # 首次：写入两条叠加轨
+python $S/fx.py punch                # 按台词切推
+python $S/fx.py zoom                 # 景别交替
 ```
+
+**反复调标签时用 `sync`，不要重跑 `attach`**：
+```bash
+python $S/fx.py render --force --jobs=4   # 改了版式就整批重渲
+python $S/fx.py sync                      # 按 moments.json 对齐已有的标签轨
+```
+`attach` 是"插入新轨"，跑两次就变两条标签轨、标签全叠一遍；`sync` 只改时间、补缺、删多余。
+
 标签用**字幕原文做锚点**（`anchor`），不要写死时间——剪切一变时间就漂。
 写法见 `references/包装手册.md`。
+
+`resolve()` 会自动做四件事，不用手调：
+1. **同句去重**：文案归一化（去语气词）后重复的标签跳过——「拍视频」和「拍个视频」只留一条。重复标签是噪音，不算密度。
+2. **同轨不叠**：撞上已有窗口就后移 ≤1.02 秒对齐到下一句；要挪更远说明这句不值得单独占一条，直接丢。
+3. **版式按 id 稳定分配**：`md5(id) % 位置表`，增删一条标签不会把全片版式重洗。
+4. **撞章节卡让位**：标签自动推到章节卡结束后 0.2 秒。
 
 ### 6. 封面
 ```bash
@@ -137,9 +151,10 @@ python $S/finish.py --bump "11月14日 精剪 v3"   # 体检通过再改版本�
 4. **不许静默丢字**。映射后过短就撑时长，不删条；只允许 `drop_text` / `keep_in_chapter` 剔除，且全部写进覆盖报告。
 5. **侧脸可以短暂出现，连续超过 3 秒就必须换掉**。换窗时保持窗口长度不变（只平移起点），否则总时长变化会让后面全部错位。
 6. **不要用黑场当片头**。剪之前扫一遍素材的黑场区间（`ffmpeg signalstats` 看 YAVG）。
-7. **标签不要全堆左下角**。`chip_positions` 里预设了 8 组位置/尺寸，轮换使用。
+7. **标签不要全堆左下角**，也不要把字渲小。`chip_positions` 预设 8 组位置/尺寸轮换；标签正文 58px、上方小字 34px（1080p 下字高约占画面 8%，这是用户能接受的下限，别再往下调）。
 8. **封面用亮色底**，深色字。用户明确不要黑底。
 9. **改 cutlist 后不要直接跑 plan.py**——它会重新生成、把手改全部覆盖。手工决定写进 `manual`。
+10. **标签密度宁多不少**，但别重复。全片 11 分钟落在 45–50 处（≈每 15 秒一个）最舒服；稀疏区间用"空档扫描"找：按时间排 `moments.json`，相邻间隔 >28 秒的位置就是要补标签的地方。
 
 ---
 
