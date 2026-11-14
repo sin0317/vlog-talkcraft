@@ -1,0 +1,11 @@
+node_modules/
+runtime/
+remotion/public/*.jpg
+remotion/public/*.png
+remotion/out/
+*.mov
+*.mp4
+work/
+__pycache__/
+*.pyc
+.DS_Store

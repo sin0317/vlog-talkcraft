@@ -1,0 +1,69 @@
+{
+  "_说明": "复制到工程目录改名为 project.json。所有路径用绝对路径或文件名（文件名会在 inventory 里自动解析成全路径）。",
+
+  "name": "11月14日",
+  "draft_root": "D:/Program Files/JianyingPro Drafts",
+  "index_path": "%LOCALAPPDATA%/JianyingPro/User Data/Projects/com.lveditor.draft/root_meta_info.json",
+  "dji_dll": "D:/Program Files/JianyingPro/8.9.0.13361/videoeditor.dll",
+  "source_dir": "G:/insta",
+  "srt_rough": "D:/download/11月14日.srt",
+
+  "fps": 30, "width": 1920, "height": 1080,
+
+  "_chapters": "按故事线排，不是按文件顺序。target 是秒，files 是候选素材文件名。",
+  "chapters": [
+    { "name": "开场钩子", "target": 20, "files": ["假装刚进门.mp4", "到机场.mp4", "等快递.mp4"] },
+    { "name": "拆快递", "target": 100, "files": ["快递开箱.mp4"] },
+    { "name": "奶茶维权", "target": 75, "files": ["小虫子.mp4"] }
+  ],
+
+  "_manual": "自动选窗切在故事中段时，用这里覆盖。[文件, 入点, 出点, 倍速(可省)]，保持长度一致只平移起点。",
+  "manual": {
+    "拆快递": [
+      ["快递开箱.mp4", 0.2, 8.5],
+      ["快递开箱.mp4", 63.5, 78.0],
+      ["快递开箱.mp4", 88.6, 100.8]
+    ]
+  },
+
+  "_drop_text": "ASR 把电视/短剧/广告一起转出来了，按词剔除。",
+  "drop_text": ["抚养权", "360万", "明天上午我带钱"],
+
+  "_keep_in_chapter": "某章只保留匹配的句子（例如化妆蒙太奇只留她念的 let's go）。",
+  "keep_in_chapter": {
+    "化妆变装": { "keep_any": ["let's go"] }
+  },
+
+  "_chapter_cards": "章节转换卡。lead 是比章节首段早多少秒开始，首卡要单独调大避免盖住第一句。",
+  "chapter_cards": [
+    { "chapter": "拆快递", "file": "ov_ch01.mov", "lead": 2.42, "num": "01", "name": "拆快递", "sub": "CHAPTER 01 · 上午的酒店" },
+    { "chapter": "奶茶维权", "file": "ov_ch02.mov", "lead": 0.35, "num": "02", "name": "奶茶里有虫子", "sub": "CHAPTER 02 · 退一赔三" }
+  ],
+
+  "_moments": "逐句标签。anchor 是字幕原文（不是时间），punch 表示这句要推镜。",
+  "moments": [
+    {
+      "id": "m01", "anchor": "拿了11个快递", "eyebrow": "开箱 · 酒店 07:54", "punch": true,
+      "chips": [
+        { "text": "11 个快递", "at": 0.15 },
+        { "text": "豆包求救", "at": 1.05, "tone": "ink" }
+      ]
+    },
+    {
+      "id": "m02", "anchor": "退一赔三的话", "kind": "dim", "punch": true, "punch_scale": 1.24,
+      "kicker": "退一赔三 = 四倍赔偿", "main": "75 元", "sub": "芒果上有只虫", "accent": "#E0A227"
+    }
+  ],
+
+  "_brand": "全片的主色。",
+  "brand": { "bg": "#F7EFE2", "ink": "#1D1D1F", "accent": "#C4622D" },
+
+  "_cover": "两张封面共用这套文案。focusY 是照片取景重心（0 顶 1 底）。",
+  "cover": {
+    "title": "出门要寄明信片",
+    "series": "#003",
+    "kicker": "郑州 · 11月3日",
+    "foot": "11 个快递 · 一杯有虫的奶茶 · 300 天",
+    "focusY": 0.4
+  }
+}
