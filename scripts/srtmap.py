@@ -36,7 +36,10 @@ def parse_srt(p):
     return out
 
 
-def apply_fix(body, fix):
+def apply_fix(body, fix, terms=None):
+    """先套术语表（专有名词，全局替换），再套上下文改字（更保守）。"""
+    for wrong, right in (terms or {}).items():
+        body = body.replace(wrong, right)
     for wrong, right in (fix or {}).items():
         body = body.replace(wrong, right)
     return body
@@ -66,11 +69,12 @@ def main():
     fixp = V.path(cfg, 'corrections.json')
     fix = json.load(open(fixp, encoding='utf-8')) if os.path.exists(fixp) else {}
 
+    terms = cfg.get('terms') or {}
     subs = parse_srt(cfg['srt_rough'])
     kept, lost, split = [], [], []
 
     for t0, t1, body in subs:
-        body = apply_fix(body, fix)
+        body = apply_fix(body, fix, terms)
         pieces = []
         for r in rw:
             if r['tl_out'] <= t0 or r['tl_in'] >= t1 or r['speed'] > 1.05:

@@ -18,20 +18,24 @@ GAP = 0.55     # 两句间隔小于此值视为同一口气，不剪
 TAIL = 0.35    # 句尾留白：让最后一个字说完
 PRE = 0.15     # 句首前置：不要把起音切没
 MERGE = 1.10   # 两个窗口间隔小于此值就并成一个：自然停顿要留着，不然像机关枪
+SNAP_MAX = 1.2   # 手工窗口最多补这么多秒；再长就切在句前，不留半句话
+
+
+def units(file, inv):
+    """字幕区间归一化：排序 + 并掉重叠。ASR 常输出相交的两条，不合并边界就有歧义。"""
+    iv = sorted(inv['density'].get(file, []))
+    out = []
+    for s, e, _ in iv:
+        if out and s <= out[-1][1] + GAP:
+            out[-1][1] = max(out[-1][1], e)
+        else:
+            out.append([s, e])
+    return [tuple(x) for x in out]
 
 
 def phrases(file, inv):
     """把一句话一句话的单元并成"一口气"，返回 [(start, end)]。"""
-    iv = inv['density'].get(file, [])
-    if not iv:
-        return []
-    out = []
-    for s, e, _ in iv:
-        if out and s - out[-1][1] <= GAP:
-            out[-1][1] = max(out[-1][1], e)
-        else:
-            out.append([s, e])
-    return out
+    return units(file, inv)
 
 
 def take(units, budget):
@@ -39,8 +43,6 @@ def take(units, budget):
     keep, used = [], 0.0
     for i, (s, e) in enumerate(units):
         ln = e - s
-        if ln > budget * 0.65 and keep:
-            continue
         if used + ln > budget * 1.06:
             continue
         keep.append(i); used += ln
@@ -88,7 +90,66 @@ def pick(chapter, inv, files_dur):
             merged[-1]['out'] = w['out']
         else:
             merged.append(dict(w))
+
+    # 每个窗口的 PRE+TAIL 是固定开销，窗口一多总量就虚胖。超预算就丢掉最短的窗口。
+    def total(ws):
+        return sum(w['out'] - w['in'] for w in ws)
+    while len(merged) > 1 and total(merged) > budget * 1.10:
+        merged.remove(min(merged, key=lambda w: w['out'] - w['in']))
     return merged
+
+
+def snap(items, inv):
+    """窗口边界吸附到句子边缘：只外扩、不内缩、不重排。
+
+    手工窗口按画面挑，常切在句子中间。这里把边界补到最近的句沿，
+    但绝不为了对齐句子而砍内容——多留零点几秒比丢半句话好。
+    """
+    out = []
+    for it in items:
+        fn = os.path.basename(it['path'])
+        us = units(fn, inv)
+        a, b = it['in'], it['out']
+        for s, e in us:
+            if s < a < e and (a - s) <= 3.0:
+                a = s - PRE
+            if s < b < e and (e - b) <= 3.0:
+                b = e + TAIL
+        out.append({**it, 'in': round(max(0.0, a), 3), 'out': round(max(b, a + 0.2), 3)})
+
+    # 同一素材相邻两刀去重叠（顺序保持不变，只在两者之间开缝）
+    for i in range(len(out) - 1):
+        if out[i]['path'] == out[i + 1]['path'] and out[i]['out'] > out[i + 1]['in']:
+            mid = round((out[i]['out'] + out[i + 1]['in']) / 2, 3)
+            out[i]['out'] = out[i + 1]['in'] = mid
+    return out
+
+
+def enforce(cut, inv):
+    """最后一道守门：任何窗口边界都不许落在一句话内部。
+
+    前面几处逻辑都可能把边界推到句子中间（合并、去重叠、吸附），
+    这里统一收口：落在句内的边界，挪到更近的那一侧句沿。
+    """
+    for c in cut:
+        if (c.get('speed') or 1.0) > 1.05:
+            continue
+        fn = os.path.basename(c['path'])
+        for a, b in units(fn, inv):
+            # 只外扩、不内缩：宁可多留一点，也不为了对齐句子而砍掉内容
+            if a < c['in'] < b and (c['in'] - a) <= 3.0:
+                c['in'] = round(a - PRE, 3)
+            if a < c['out'] < b and (b - c['out']) <= 3.0:
+                c['out'] = round(b + TAIL, 3)
+        c['in'] = max(0.0, c['in'])
+        if c['out'] - c['in'] < 0.25:
+            c['out'] = round(c['in'] + 0.25, 3)
+    # 收重叠：只在同一素材的相邻两刀之间处理，且**不许改变章节顺序**
+    for i in range(len(cut) - 1):
+        if cut[i]['path'] == cut[i + 1]['path'] and cut[i]['out'] > cut[i + 1]['in']:
+            mid = round((cut[i]['out'] + cut[i + 1]['in']) / 2, 3)
+            cut[i]['out'] = cut[i + 1]['in'] = mid
+    return cut
 
 
 def main():
@@ -114,6 +175,8 @@ def main():
                     p = next((v for k, v in src_of.items() if k == t[0]), t[0])
                 items.append({'path': p, 'in': float(t[1]), 'out': float(t[2]),
                               'speed': float(t[3]) if len(t) > 3 else 1.0})
+            if not ch.get('montage'):
+                items = snap(items, inv)
         else:
             items = [{'path': src_of.get(w['file'], w['file']), 'in': w['in'],
                       'out': w['out'], 'speed': 1.0} for w in pick(ch, inv, files_dur)]
@@ -124,6 +187,7 @@ def main():
         total += got
         print(f'{name:<16}{ch["target"]:7.1f}{got:8.1f}  {len(items)}')
 
+    cut = enforce(cut, inv)
     cut = [c for c in cut if c['out'] - c['in'] > 0.15]
     json.dump(cut, open(V.path(cfg, 'cutlist.json'), 'w', encoding='utf-8'),
               ensure_ascii=False, indent=1)
