@@ -8,6 +8,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vlogcore as V
 
 
+def _resolve(path, ddir):
+    """剪映自己存过一次之后，草稿内素材会变成 ##_draftpath_placeholder_<id>_## 相对路径。"""
+    if '##_draftpath_placeholder_' in path:
+        return re.sub(r'##_draftpath_placeholder_[0-9A-Fa-f-]+_##', ddir.replace('\\', '/'), path)
+    return path
+
+
 def check(cfg):
     draft = json.load(open(V.path(cfg, 'draft.json'), encoding='utf-8'))
     name = draft['name']
@@ -22,8 +29,10 @@ def check(cfg):
             bad_gap += 1
         cur = s['target_timerange']['start'] + s['target_timerange']['duration']
 
-    miss = [mats[s['material_id']].get('path', '') for t in d['tracks'] for s in t['segments']
-            if not os.path.exists(mats[s['material_id']].get('path', ''))]
+    # 只看视频轨：文本/贴纸素材没有 path，音频由视频素材自带
+    miss = [mats[s['material_id']].get('path', '') for t in d['tracks'] if t['type'] == 'video'
+            for s in t['segments']
+            if not os.path.exists(_resolve(mats[s['material_id']].get('path', ''), ddir))]
 
     print(f'草稿 {name}')
     print(f'  时长 {V.tc(d["duration"]/1e6, False)}｜轨道 ' +
