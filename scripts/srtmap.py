@@ -156,6 +156,19 @@ def main():
     print('→', out_p)
     print('→', rep)
 
+    # 时间轴提醒：这里是按「计划时长」算的，剪映落草稿会把每段吸附到帧边界，
+    # 倍速段误差逐段累积，12 分钟能差 1 秒以上 —— 必须再用 retime.py 校正一次。
+    try:
+        import retime as R
+        pairs, plan = R.real_breaks(cfg)
+        pairs = [p for p in pairs if p]
+        if pairs:
+            drift = R.warp(plan[-1]['pst'] + plan[-1]['pdu'], pairs) - (plan[-1]['pst'] + plan[-1]['pdu'])
+            if abs(drift) > 0.08:
+                print(f'⚠ 计划轴与草稿实际轴差 {drift:+.2f}s —— 跑 python retime.py 把字幕/标签搬过去')
+    except Exception:
+        pass
+
 
 if __name__ == '__main__':
     main()
