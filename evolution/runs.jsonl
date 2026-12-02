@@ -1,1 +1,2 @@
 {"run": "1202-a", "date": "2026-12-02", "project": "wuhan-vlog", "minutes": 28.87, "shots": 169, "labels": 104, "retime_offset": null, "reworks": 0, "rating": null, "notes": "武汉vlog 97min粗剪→28:52；第一次跑通全链路", "avg_shot_len": 10.25, "labels_per_min": 3.6}
+{"run": "1202-b", "date": "2026-12-02", "project": "wuhan-vlog", "minutes": 28.9, "shots": 169, "labels": 104, "retime_offset": null, "reworks": 1, "rating": null, "notes": "用户反馈后升级：六套主题章节卡 + 14 组标签位置 + BGM 平铺(0.18)", "avg_shot_len": 10.26, "labels_per_min": 3.6}

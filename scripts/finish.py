@@ -15,6 +15,29 @@ def _resolve(path, ddir):
     return path
 
 
+def _drift(cfg, segs):
+    """草稿实际时间轴 vs 计划时间轴（cutlist）的累计偏移。
+
+    剪映打开草稿时会按帧边界重排每段时长，误差逐段累积，表现为
+    「字幕/卡片越往后越偏」。这里只报数，不修；修要走 retime.py。
+    返回 (最大偏移秒, 第几段, 是否可比)
+    """
+    cut_p = V.path(cfg, 'cutlist.json')
+    if not os.path.exists(cut_p):
+        return 0.0, 0, False
+    cut = json.load(open(cut_p, encoding='utf-8'))
+    if len(cut) != len(segs):
+        return 0.0, 0, False          # 复合片段/手工增删，无法逐段比对
+    plan, worst, at = 0.0, 0.0, 0
+    for i, s in enumerate(segs):
+        actual = s['target_timerange']['start'] / 1e6
+        d = actual - plan
+        if abs(d) > abs(worst):
+            worst, at = d, i + 1
+        plan += (cut[i]['out'] - cut[i]['in']) / cut[i].get('speed', 1.0)
+    return worst, at, True
+
+
 def check(cfg):
     draft = json.load(open(V.path(cfg, 'draft.json'), encoding='utf-8'))
     name = draft['name']
@@ -38,6 +61,14 @@ def check(cfg):
     print(f'  时长 {V.tc(d["duration"]/1e6, False)}｜轨道 ' +
           ' / '.join(f'{t["type"]}{len(t["segments"])}' for t in d['tracks']))
     print(f'  主轨 {len(segs)} 段｜断点 {bad_gap}｜缺失素材 {len(miss)}')
+    drift, at, ok = _drift(cfg, segs)
+    if ok:
+        flag = '✓' if abs(drift) < 0.3 else '✗ 会在片尾累积成字幕不同步'
+        print(f'  时间轴漂移 {drift:+.2f}s（第 {at} 段）{flag}')
+        if abs(drift) >= 0.3:
+            print('    → 先完全退出剪映，跑 retime.py 再导出')
+    else:
+        print('  时间轴漂移：主轨与 cutlist 段数不一致（复合片段/手工编辑），无法核对')
     if miss:
         for m in miss[:5]:
             print('    ✗', m)
