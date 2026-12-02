@@ -7,7 +7,7 @@ import { AbsoluteFill, useCurrentFrame, spring, useVideoConfig } from "remotion"
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
-export type Tone = "w" | "ink" | "amber" | "red";
+export type Tone = "w" | "ink" | "amber" | "red" | "blue" | "mint";
 
 export type Chip = { text: string; at: number; tone?: Tone };
 
@@ -16,6 +16,8 @@ const TONE: Record<Tone, { bg: string; fg: string; shadow: string }> = {
   ink: { bg: "#1D1D1F", fg: "#FFFFFF", shadow: "0 10px 30px rgba(0,0,0,0.42)" },
   amber: { bg: "#E0A227", fg: "#1D1D1F", shadow: "0 10px 32px rgba(224,162,39,0.42)" },
   red: { bg: "#D8483C", fg: "#FFFFFF", shadow: "0 10px 32px rgba(216,72,60,0.42)" },
+  blue: { bg: "#2E6E8E", fg: "#FFFFFF", shadow: "0 10px 32px rgba(46,110,142,0.42)" },
+  mint: { bg: "#5DCAA5", fg: "#08322A", shadow: "0 10px 32px rgba(93,202,165,0.40)" },
 };
 
 export const ChipGroup: React.FC<{

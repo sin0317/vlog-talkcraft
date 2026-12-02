@@ -57,6 +57,12 @@ def resolve(cfg):
         dict(x=120, y=600, align='left', size=1.05),
         dict(x=130, y=360, align='right', size=1.20),
         dict(x=96, y=520, align='left', size=1.10),
+        dict(x=150, y=410, align='right', size=1.14),
+        dict(x=72, y=350, align='left', size=1.06),
+        dict(x=96, y=620, align='left', size=1.02),
+        dict(x=140, y=520, align='right', size=1.16),
+        dict(x=72, y=600, align='right', size=1.08),
+        dict(x=120, y=280, align='left', size=1.12),
     ]
     for spec in cfg.get('moments', []):
         anchor = spec.get('anchor', '')
@@ -117,6 +123,26 @@ def resolve(cfg):
     return out
 
 
+def _find_browser():
+    """优先用本机已有的 Chromium（Playwright 的），避免 Remotion 去 Google 下载 Chrome。"""
+    env = os.environ.get('REMOTION_BROWSER')
+    if env and os.path.exists(env):
+        return env
+    roots = [os.environ.get('PLAYWRIGHT_BROWSERS_PATH') or '', r'D:\Software\ms-playwright',
+             os.path.expandvars(r'%LOCALAPPDATA%\ms-playwright')]
+    for root in roots:
+        if not root or not os.path.isdir(root):
+            continue
+        for name in sorted(os.listdir(root), reverse=True):
+            if not name.startswith('chromium-'):
+                continue
+            for sub in ('chrome-win64', 'chrome-win'):
+                p = os.path.join(root, name, sub, 'chrome.exe')
+                if os.path.exists(p):
+                    return p
+    return None
+
+
 def render(cfg):
     ms = json.load(open(V.path(cfg, 'moments.json'), encoding='utf-8'))
     proj = os.path.join(V.SKILL_DIR, 'remotion')
@@ -140,9 +166,12 @@ def render(cfg):
         if os.path.exists(dst):
             os.remove(dst)          # 失败时别留下半截旧文件被当成成功
         comp = 'DimMoment' if m['props'].get('kind') == 'dim' else 'Moment'
+        browser = _find_browser()
         cmd = ['npx', 'remotion', 'render', 'src/index.ts', comp, dst,
                '--codec=prores', '--prores-profile=4444', '--pixel-format=yuva444p10le',
                '--image-format=png', '--props=' + json.dumps(m['props'], ensure_ascii=False)]
+        if browser:
+            cmd.append('--browser-executable=' + browser)
         r = subprocess.run(cmd, cwd=proj, capture_output=True, text=True, shell=True)
         ok = os.path.exists(dst) and os.path.getsize(dst) > 100_000
         return m['id'], ok, (r.stderr or '')[-300:]
@@ -161,6 +190,39 @@ def render(cfg):
                 print(('  ok   ' if ok else '  FAIL ') + mid, flush=True)
                 if not ok:
                     print(err, file=sys.stderr)
+
+
+def chapters(cfg):
+    """渲章节卡（ChapterCard 合成）。theme 由 project.json 的 chapter_cards[].theme 传入。"""
+    proj = os.path.join(V.SKILL_DIR, 'remotion')
+    out = os.path.join(V.work(cfg), 'fx')
+    os.makedirs(out, exist_ok=True)
+    cards = cfg.get('chapter_cards') or []
+    if not cards:
+        print('  chapter_cards 为空，跳过')
+        return
+    for c in cards:
+        dst = os.path.join(out, c['file'])
+        if os.path.exists(dst) and '--force' not in sys.argv:
+            print('  skip ' + c['file'])
+            continue
+        props = {k: c[k] for k in ('num', 'name', 'sub') if k in c}
+        th = c.get('theme')
+        if isinstance(th, dict):
+            props['theme'] = th
+        elif th:
+            print('  !! theme 需要是对象（从 Root.tsx 的 THEMES 拷贝），收到 %r' % th, file=sys.stderr)
+        cmd = ['npx', 'remotion', 'render', 'src/index.ts', 'ChapterCard', dst,
+               '--codec=prores', '--prores-profile=4444', '--pixel-format=yuva444p10le',
+               '--image-format=png', '--props=' + json.dumps(props, ensure_ascii=False)]
+        b = _find_browser()
+        if b:
+            cmd.append('--browser-executable=' + b)
+        r = subprocess.run(cmd, cwd=proj, capture_output=True, text=True, shell=True)
+        ok = os.path.exists(dst) and os.path.getsize(dst) > 100_000
+        print(('  ok   ' if ok else '  FAIL ') + c['file'])
+        if not ok:
+            print((r.stderr or '')[-400:], file=sys.stderr)
 
 
 def _ov_ready(cfg, fn, ov_dir):
@@ -417,5 +479,5 @@ def zoom(cfg):
 if __name__ == '__main__':
     cfg = V.load_project()
     mode = sys.argv[1] if len(sys.argv) > 1 else 'moments'
-    {'moments': resolve, 'render': render, 'attach': attach, 'sync': sync,
+    {'moments': resolve, 'render': render, 'chapters': chapters, 'attach': attach, 'sync': sync,
      'punch': punch, 'zoom': zoom}.get(mode, resolve)(cfg)

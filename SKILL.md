@@ -85,6 +85,21 @@ python $S/inspect.py --draft "粗剪草稿名" --srt "路径/粗剪.srt" --out .
 ```
 判断标准见 `references/方法论.md`。**不要按素材顺序平铺**——按故事线排，允许同一素材被拆到不同章节。
 
+### 1.5 选曲与节拍（先定音乐，再剪）
+
+```bash
+python $S/music.py list --dir "D:/music"            # 候选曲
+python $S/music.py analyze "D:/music/xxx.mp3"       # BPM + 拍点 → work/music.json
+python $S/music.py match --cutlist work/cutlist.json  # 按平均镜长给建议 BPM
+python $S/music.py beats --every 4                  # 每小节的时间点
+```
+
+`match` 的判据是「一个镜头 ≈ 整数小节」：平均镜长 10 秒时，4 小节对应约 93 BPM。
+**先定曲再选窗**——反过来的话镜头长度已成定局，只能硬凑卡点。
+
+曲子定下来后，在剪映里把它拖到**粗剪草稿**的音乐轨上（整条平铺即可），
+`build.py` 建精剪时会自动沿用并平铺；不要在精剪草稿里手动加 BGM，重建就丢。
+
 ### 2. 选窗
 ```bash
 python $S/plan.py
@@ -179,6 +194,7 @@ python $S/retime.py --dry    # 只报偏移量
 编辑 `project.json` 的 `moments` 和 `chapter_cards`，然后：
 ```bash
 python $S/fx.py moments              # 锚点解析（自带去重 / 防叠 / 稳定版式）
+python $S/fx.py chapters             # 章节卡单独渲（render 不含章节卡！）
 python $S/fx.py render --jobs=4      # 渲透明动效，4 路并行（47 处约 6 分钟）
 python $S/fx.py attach               # 首次：写入两条叠加轨
 python $S/fx.py punch                # 按台词切推
@@ -245,6 +261,8 @@ python $S/evolve.py stats      # 看趋势：评分在涨、返工在降，才�
 12. **房间/卫生间/更衣镜头必须过一遍入镜检查**。用户明确提过背景里出现内衣——这类东西一旦发出去就收不回。宁可画面紧一点（`punch` 裁掉），也别留模糊块占着画面。
 13. **开工先 `evolve.py digest`，收工必须 `record` + `learn`**。跳过就等于这次白剪：经验不会自己长出来，下一支片还是从零开始猜。
 14. **`evolution/` 不许覆盖硬规则**。它只补硬规则没覆盖的审美与节奏判断；两者冲突以硬规则为准。所有经验条目必须带证据，禁止无来源的"总结"。
+15. **BGM 必须先行**。先 `music.py` 测 BPM、定曲，再选窗；曲子放进**粗剪**草稿的音乐轨，`build.py` 会自动沿用平铺。精剪草稿里手动加的 BGM 会在重建时丢失。
+16. **章节卡不许全片一个色**。按时间顺序轮换 `THEMES` 六套主题（morning→late），冲突段落用 `conflict`，收尾用 `night/late`。标签 tone 也要混用（`w/ink/amber/red/blue/mint`），全片纯白胶囊就是"单调"。
 
 ---
 
@@ -260,6 +278,7 @@ scripts/
   retime.py     把字幕/标签/章节卡从计划轴搬到草稿真实轴
   subs.py       从草稿读字幕 / 学错字表
   clean.py      入镜检查：推近重构 / 局部打码，替换回草稿
+  music.py      选曲 / BPM / 拍点（先定音乐再剪）
   fx.py         卡片 / 标签 / 推镜 / 景别
   cover.py      两版封面
   finish.py     体检 + 版本号

@@ -1,4 +1,102 @@
 {
   "version": 1,
-  "lessons": []
+  "lessons": [
+    {
+      "id": "L001",
+      "text": "Remotion 默认会去 Google 下载 Chrome Headless Shell，国内会静默卡住（10 分钟零产物）；必须传 --browser-executable 指向本机 Playwright Chromium",
+      "tags": [
+        "渲染",
+        "环境"
+      ],
+      "confidence": 5,
+      "hits": 1,
+      "status": "active",
+      "created": "2026-12-02",
+      "last_seen": "2026-12-02",
+      "evidence": [
+        "1202-a 首次 render 11 分钟 0 文件"
+      ],
+      "promoted": "2026-12-02"
+    },
+    {
+      "id": "L002",
+      "text": "fx.py render 只渲 moments，章节卡要单独用 ChapterCard 合成渲；attach 不幂等且轨道 name 为空，重跑会叠出第二条标签轨，需按 render_index=2 去重",
+      "tags": [
+        "装配",
+        "渲染"
+      ],
+      "confidence": 4,
+      "hits": 1,
+      "status": "candidate",
+      "created": "2026-12-02",
+      "last_seen": "2026-12-02",
+      "evidence": [
+        "1202-a 章节卡轨 0 段、出现两条 104 段标签轨"
+      ]
+    },
+    {
+      "id": "L003",
+      "text": "手工合并 cutlist.json 后必须按文件归属重算 chapters.json 的 first/count，否则章节卡按旧索引错位",
+      "tags": [
+        "剪映",
+        "章节"
+      ],
+      "confidence": 4,
+      "hits": 1,
+      "status": "candidate",
+      "created": "2026-12-02",
+      "last_seen": "2026-12-02",
+      "evidence": [
+        "1202-a 226→168 段后索引未更新"
+      ]
+    },
+    {
+      "id": "L004",
+      "text": "章节卡与标签配色不能单一：章节卡按 THEMES 六套轮换，标签 tone 要混用（白/墨黑/琥珀/靛蓝/薄荷）",
+      "tags": [
+        "包装",
+        "配色"
+      ],
+      "confidence": 4,
+      "hits": 1,
+      "status": "candidate",
+      "created": "2026-12-02",
+      "last_seen": "2026-12-02",
+      "evidence": [
+        "2026-12-02 用户：颜色与位置太单一"
+      ]
+    },
+    {
+      "id": "L005",
+      "text": "BGM 必须先行：先测 BPM 定曲、再选窗；曲子拖进粗剪草稿的音轨，build.py 会自动沿用平铺",
+      "tags": [
+        "音乐",
+        "流程"
+      ],
+      "confidence": 5,
+      "hits": 1,
+      "status": "candidate",
+      "created": "2026-12-02",
+      "last_seen": "2026-12-02",
+      "evidence": [
+        "2026-12-02 用户：没有 BGM，下次先找音乐按节奏剪"
+      ]
+    },
+    {
+      "id": "L006",
+      "text": "景别交替（zoom 1.00-1.16）用户认可，保持；不要为了节奏把缩放做夸张",
+      "tags": [
+        "景别",
+        "正反馈"
+      ],
+      "confidence": 3,
+      "hits": 1,
+      "status": "candidate",
+      "created": "2026-12-02",
+      "last_seen": "2026-12-02",
+      "evidence": [
+        "2026-12-02 用户：素材的放大缩小挺舒服"
+      ]
+    }
+  ]
 }
