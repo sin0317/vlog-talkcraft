@@ -32,6 +32,36 @@ description: 把实拍 vlog 的剪映粗剪草稿做成精剪片——按语密�
 
 ---
 
+## 自进化（每次必做，别跳过）
+
+机制细节见 `evolution/README.md`。核心是三步闭环：**开工前注入，收工后沉淀**。
+
+### 开工：读经验
+
+```bash
+python $S/evolve.py digest --show-candidates
+```
+
+把输出当本次默认值：`已确认经验` 直接应用，`候选` 只作参考、不当规则。
+与下面「硬规则」冲突时**硬规则赢**——经验不能推翻用户已经拍过的东西。
+
+### 收工：记一笔，最多写 3 条
+
+```bash
+python $S/evolve.py record --run-id "1202-a" --minutes 11.4 --shots 68 --labels 47 \
+    --reworks 1 --rating 4 --notes "开场改了两版"
+python $S/evolve.py learn --text "开场用 3 秒内的动作镜头，不要空镜" \
+    --tags 开场,节奏 --confidence 3 --evidence "2026-12-02 用户：开头太闷"
+python $S/evolve.py stats
+```
+
+- `rating` 是用户对成片的 1–5 分（交付时问一句就行）。没有分数就看不出「变好」，只有笔记变多不算进化
+- `learn` 每条必须带 `evidence`（run id 或用户原话）。**没有证据的总结一律不许写**
+- 同一条结论再次被验证会自动 `hits+1`，满 2 次升级 `active`、参与下次注入
+- 一次最多 3 条；被推翻的用 `demote --id Lxxx --reason "..."` 停用，保留可追溯
+
+---
+
 ## 流程
 
 所有命令在**工程目录**（放 project.json 的地方）执行。
@@ -184,6 +214,19 @@ python $S/finish.py            # 体检：断点 / 缺失素材 / 字幕条数 /
 python $S/finish.py --bump "11月14日 精剪 v3"   # 体检通过再改版本号
 ```
 
+### 8. 进化（必做）
+
+```bash
+python $S/evolve.py record --run-id "<日期-序号>" --minutes <时长> --shots <镜头数> --labels <标签数> \
+    --reworks <改了几轮> --rating <1-5> --notes "<用户原话摘要>"
+python $S/evolve.py learn --text "<这次学到的、可复用的判断>" --tags <标签> --confidence 3 \
+    --evidence "<run-id 或用户原话>"
+python $S/evolve.py stats      # 看趋势：评分在涨、返工在降，才算真的变好
+```
+
+交付时顺带问一句「这条片打几分、哪里最想改」，把分数和原话分别写进 `record` / `learn`。
+跳过这一步，这个 skill 就永远停在今天。
+
 ---
 
 ## 硬规则（用户踩过的，别重犯）
@@ -200,6 +243,8 @@ python $S/finish.py --bump "11月14日 精剪 v3"   # 体检通过再改版本�
 10. **标签密度宁多不少**，但别重复。全片 11 分钟落在 45–50 处（≈每 15 秒一个）最舒服；稀疏区间用"空档扫描"找：按时间排 `moments.json`，相邻间隔 >28 秒的位置就是要补标签的地方。
 11. **字幕不同步先查时间轴，别手动挪字幕**。整片越往后差得越多 = 帧对齐误差累积，跑 `retime.py` 一次解决；只有某一条错位才是那条的问题。
 12. **房间/卫生间/更衣镜头必须过一遍入镜检查**。用户明确提过背景里出现内衣——这类东西一旦发出去就收不回。宁可画面紧一点（`punch` 裁掉），也别留模糊块占着画面。
+13. **开工先 `evolve.py digest`，收工必须 `record` + `learn`**。跳过就等于这次白剪：经验不会自己长出来，下一支片还是从零开始猜。
+14. **`evolution/` 不许覆盖硬规则**。它只补硬规则没覆盖的审美与节奏判断；两者冲突以硬规则为准。所有经验条目必须带证据，禁止无来源的"总结"。
 
 ---
 
@@ -218,9 +263,15 @@ scripts/
   fx.py         卡片 / 标签 / 推镜 / 景别
   cover.py      两版封面
   finish.py     体检 + 版本号
+  evolve.py     自进化：经验注入 / 交付记录 / 趋势统计
 remotion/
   src/cards/    ChapterOverlay / Overlay / DimCard / Moment / Cover
   src/Root.tsx  ChapterCard · Moment · DimMoment · Cover34 · Cover43
+evolution/
+  README.md     自进化机制说明（状态机 / 为什么这样能变好）
+  taste.md      长期口味（硬规则未覆盖的审美判断）
+  lessons.json  经验条目（candidate → active → superseded）
+  runs.jsonl    每次交付的量化记录 + 用户评分
 references/
   方法论.md      怎么定章节、怎么选窗、怎么判断该删什么
   包装手册.md    卡片/标签/暗场/景别/封面的具体参数
